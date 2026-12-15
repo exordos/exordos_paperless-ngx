@@ -1,0 +1,339 @@
+name: paperless-ngx
+tags:
+- user
+description: Self-hosted document management system that OCRs and indexes scanned documents for full-text search, tags and per-object permiss
+schema_version: 1
+version: "{{ version }}"
+api_version: v1
+requirements:
+  core:
+    from_version: 0.6.8
+  dbaas:
+    from_version: 2.2.4
+  ecosystem_realm:
+    from_version: 0.6.8
+imports:
+  var_default_cores:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_cores
+  var_default_ram:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_ram
+  pg18:
+    element: $dbaas
+    kind: resource
+    link: $dbaas.types.postgres.versions.$pg18
+  core_lb:
+    element: $core
+    kind: resource
+    link: $core.network.lb.$core_lb
+  var_realm_ingress_ipv4:
+    element: $ecosystem_realm
+    link: $core.vs.variables.$realm_ingress_ipv4
+    kind: resource
+resources:
+  $core.compute.nodes:
+    paperless_ngx_node:
+      name: paperless-ngx
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cores: $paperless-ngx.imports.$var_default_cores:value
+      ram: $paperless-ngx.imports.$var_default_ram:value
+      disk_spec:
+        kind: disks
+        disks:
+        - size: 12
+          image: "{{ images.paperless_ngx }}"
+          label: root
+        - size: $core.vs.variables.$paperless_ngx_data_disk_size:value
+          label: data
+  $core.vs.variables:
+    paperless_ngx_realm_ingress_ipv4:
+      name: paperless_ngx_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    paperless_ngx_realm_public_scheme:
+      name: paperless_ngx_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    paperless_ngx_realm_public_record:
+      name: paperless_ngx_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+      tags:
+      - user
+    paperless_ngx_data_disk_size:
+      name: paperless_ngx_data_disk_size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+  $core.vs.values:
+    paperless_ngx_realm_ingress_ipv4:
+      name: paperless_ngx_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$paperless_ngx_realm_ingress_ipv4:uuid
+      value: $paperless-ngx.imports.$var_realm_ingress_ipv4:value
+    paperless_ngx_realm_public_scheme:
+      name: paperless_ngx_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$paperless_ngx_realm_public_scheme:uuid
+      value: https
+    paperless_ngx_realm_public_record:
+      name: paperless_ngx_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$paperless_ngx_realm_public_record:uuid
+      value: paperless-ngx
+    paperless_ngx_data_disk_size:
+      name: paperless-ngx data disk size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      value: 10
+      variable: $core.vs.variables.$paperless_ngx_data_disk_size:uuid
+  $core.config.configs:
+    paperless_ngx_env:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/paperless-ngx/paperless-ngx.env
+      target:
+        kind: node
+        node: $core.compute.nodes.$paperless_ngx_node:uuid
+      owner: root
+      group: app
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl restart 'exordos_srv_paperless-ngx-*'
+      body:
+        kind: text
+        content: |
+          f"
+          # External domain users reach this instance on; leave null to serve only at the realm address.
+          # domain: the deployer's own domain - none yet; the address the realm publishes the application at is EXORDOS_PUBLIC_URL.
+          # Public URL of the instance: the address the realm publishes it at. Populates ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS and CORS.
+          PAPERLESS_URL='{$core.vs.variables.$paperless_ngx_realm_public_scheme:value}://{$core.dns.domains.records.$paperless_ngx_dns:full_name}'
+          # Data directory: search index, classifier model, beat schedule, logs.
+          PAPERLESS_DATA_DIR=/var/lib/paperless-ngx/data
+          # Database backend; set to postgresql to use the element's PostgreSQL.
+          PAPERLESS_DBENGINE=postgresql
+          # Time zone for dates and scheduled tasks.
+          PAPERLESS_TIME_ZONE=UTC
+          # Email address of the initial superuser.
+          PAPERLESS_ADMIN_MAIL=admin@example.com
+          # User name of the superuser created on first boot if none exists.
+          PAPERLESS_ADMIN_USER=admin
+          # Directory holding document originals, thumbnails and archive files.
+          PAPERLESS_MEDIA_ROOT=/var/lib/paperless-ngx/media
+          # Tesseract language(s) for OCR, e.g. eng+deu.
+          PAPERLESS_OCR_LANGUAGE=eng
+          # Inbox directory the consumer watches for new documents.
+          PAPERLESS_CONSUMPTION_DIR=/var/lib/paperless-ngx/consume
+          # Switched off (the plan's dependencies): Apache Tika + Gotenberg (office/HTML conversion).
+          # PAPERLESS_TIKA_ENABLED: left unset - off without it.
+          # Switched off (the plan's dependencies): AI/LLM features (semantic index).
+          # PAPERLESS_AI_ENABLED: left unset - off without it.
+          # Switched off (the plan's dependencies): Outbound SMTP email.
+          # PAPERLESS_EMAIL_HOST: left unset - off without it.
+          # Switched off (the plan's dependencies): Remote OCR engine.
+          # PAPERLESS_REMOTE_OCR_ENGINE: left unset - off without it.
+          # Switched off (the plan's dependencies): Social login / SSO providers.
+          # PAPERLESS_SOCIALACCOUNT_PROVIDERS: left unset - off without it.
+          # Switched off (the plan's dependencies): Flower Celery monitoring UI.
+          # PAPERLESS_ENABLE_FLOWER: left unset - off without it.
+          # Switched off (the plan's dependencies): Database read cache (Cachalot).
+          # PAPERLESS_DB_READ_CACHE_ENABLED: left unset - off without it.
+          # Switched off (the plan's dependencies): Update check (version.paperless-ngx.com).
+          PAPERLESS_ENABLE_UPDATE_CHECK=false
+          PAPERLESS_DBHOST='{$dbaas.types.postgres.instances.$paperless_ngx_postgres:join(ipsv4)}'
+          PAPERLESS_DBNAME='{$dbaas.types.postgres.instances.$paperless_ngx_postgres.databases.$paperless_ngx_postgres_db:name}'
+          PAPERLESS_DBPASS='{$core.secret.passwords.$paperless_ngx_postgres_password:value}'
+          PAPERLESS_DBPORT='5432'
+          PAPERLESS_DBUSER='{$dbaas.types.postgres.instances.$paperless_ngx_postgres.users.$paperless_ngx_postgres_user:name}'
+          PAPERLESS_REDIS='redis://:{$core.secret.passwords.$paperless_ngx_redis_password:value}@127.0.0.1:6379/0'
+          PAPERLESS_SECRET_KEY='{$core.secret.passwords.$paperless_ngx_secret_paperless_secret_key:value}'
+          PAPERLESS_ADMIN_PASSWORD='{$core.secret.passwords.$paperless_ngx_secret_paperless_admin_password:value}'
+          # The realm's core load balancer is the only way in: trust its X-Forwarded-* headers (handbook, Publishing).
+          PAPERLESS_TRUSTED_PROXIES='{$core.vs.variables.$paperless_ngx_realm_ingress_ipv4:value}'
+          PAPERLESS_PROXY_SSL_HEADER='["HTTP_X_FORWARD_PROTO", "https"]'
+          # The address users open the application at, as the realm publishes it: its base URL, allowed hosts and origins.
+          EXORDOS_PUBLIC_URL='{$core.vs.variables.$paperless_ngx_realm_public_scheme:value}://{$core.dns.domains.records.$paperless_ngx_dns:full_name}'
+          "
+    paperless_ngx_redis_conf:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/redis/elementizer.conf
+      target:
+        kind: node
+        node: $core.compute.nodes.$paperless_ngx_node:uuid
+      owner: redis
+      group: redis
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl try-restart redis-server
+      body:
+        kind: text
+        content: |
+          f"
+          requirepass {$core.secret.passwords.$paperless_ngx_redis_password:value}
+          "
+  $core.em.services:
+    paperless_ngx_webserver:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: paperless-ngx-webserver
+      path: /usr/local/libexec/elementizer/paperless-ngx/run.sh src granian --interface asginl --ws --loop uvloop --host 0.0.0.0 --port 8000 paperless.asgi:application
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$paperless_ngx_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+    paperless_ngx_worker:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: paperless-ngx-worker
+      path: /usr/local/libexec/elementizer/paperless-ngx/run.sh src celery --skip-checks --app paperless worker --loglevel INFO --without-mingle --without-gossip
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$paperless_ngx_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+    paperless_ngx_scheduler:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: paperless-ngx-scheduler
+      path: /usr/local/libexec/elementizer/paperless-ngx/run.sh src celery --skip-checks --app paperless beat --loglevel INFO
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$paperless_ngx_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+    paperless_ngx_consumer:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: paperless-ngx-consumer
+      path: /usr/local/libexec/elementizer/paperless-ngx/run.sh src python3 manage.py document_consumer --skip-checks
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$paperless_ngx_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+  $paperless-ngx.imports.$core_lb.backend_pools:
+    paperless_ngx_ui_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $paperless-ngx.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$paperless_ngx_node:default_network:ipv4
+        port: 8000
+        weight: 1
+  $core.dns.domains.records:
+    paperless_ngx_dns:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      domain: b8617d7e-7ad0-4bd3-9cf4-4ee2b7a886b8
+      type: A
+      record:
+        kind: A
+        name: $core.vs.variables.$paperless_ngx_realm_public_record:value
+        address: $core.vs.variables.$paperless_ngx_realm_ingress_ipv4:value
+  $paperless-ngx.imports.$core_lb.vhosts:
+    paperless_ngx_http:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $paperless-ngx.imports.$core_lb:uuid
+      domains:
+      - $core.dns.domains.records.$paperless_ngx_dns:full_name
+      protocol: http
+      port: 80
+  $core.network.lb.$core_lb.vhosts.$paperless_ngx_http.routes:
+    paperless_ngx_ui_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$paperless_ngx_http:uuid
+      condition:
+        kind: prefix
+        value: /
+        allowed_ips:
+        - 0.0.0.0/0
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$paperless_ngx_ui_pool:uuid
+          protocol:
+            kind: http
+        modifiers:
+        - kind: auto_header
+          headers:
+          - Host
+          - X-Forwarded-For
+          - X-Forwarded-Port
+          - X-Forwarded-Proto
+          - X-Forwarded-Prefix
+  $core.secret.passwords:
+    paperless_ngx_redis_password:
+      name: paperless_ngx_redis_password
+      description: paperless-ngx redis password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    paperless_ngx_postgres_password:
+      name: paperless_ngx_postgres_password
+      description: paperless-ngx database password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    paperless_ngx_secret_paperless_secret_key:
+      name: paperless_ngx_secret_paperless_secret_key
+      description: paperless-ngx PAPERLESS_SECRET_KEY
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    paperless_ngx_secret_paperless_admin_password:
+      name: paperless_ngx_secret_paperless_admin_password
+      description: paperless-ngx PAPERLESS_ADMIN_PASSWORD
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+  $dbaas.types.postgres.instances:
+    paperless_ngx_postgres:
+      name: paperless-ngx-postgres
+      nodes_number: 1
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cpu: 1
+      ram: 1024
+      disk_size: 15
+      version: $paperless-ngx.imports.$pg18:uuid
+  $dbaas.types.postgres.instances.$paperless_ngx_postgres.users:
+    paperless_ngx_postgres_user:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: paperless_ngx_postgres_user
+      password: $core.secret.passwords.$paperless_ngx_postgres_password:value
+      instance: $dbaas.types.postgres.instances.$paperless_ngx_postgres:uuid
+  $dbaas.types.postgres.instances.$paperless_ngx_postgres.databases:
+    paperless_ngx_postgres_db:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: paperless_ngx_postgres_db
+      owner: $dbaas.types.postgres.instances.$paperless_ngx_postgres.users.$paperless_ngx_postgres_user:uuid
+      instance: $dbaas.types.postgres.instances.$paperless_ngx_postgres:uuid
+exports:
+  var_paperless_ngx_realm_ingress_ipv4:
+    link: $core.vs.variables.$paperless_ngx_realm_ingress_ipv4
+  var_paperless_ngx_realm_public_scheme:
+    link: $core.vs.variables.$paperless_ngx_realm_public_scheme
+  var_paperless_ngx_realm_public_record:
+    link: $core.vs.variables.$paperless_ngx_realm_public_record
+  elementizer_publication_pool_paperless_ngx_ui_pool:
+    link: $core.network.lb.$core_lb.backend_pools.$paperless_ngx_ui_pool

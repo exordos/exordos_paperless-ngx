@@ -1,0 +1,489 @@
+{
+  "format": 1,
+  "element_name": "paperless-ngx",
+  "element_version": "3.5.1",
+  "plan": {
+    "element_description": "Self-hosted document management system that OCRs and indexes scanned documents for full-text search, tags and per-object permiss",
+    "source_path": ".",
+    "variables": {
+      "domain": {
+        "secret": false,
+        "default": null,
+        "description": "External domain users reach this instance on; leave null to serve only at the realm address."
+      },
+      "PAPERLESS_URL": {
+        "secret": false,
+        "default": null,
+        "description": "Public URL of the instance; set it to the address the realm publishes (EXORDOS_PUBLIC_URL). Populates ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS and CORS."
+      },
+      "PAPERLESS_DATA_DIR": {
+        "secret": false,
+        "default": "/var/lib/paperless-ngx/data",
+        "description": "Data directory: search index, classifier model, beat schedule, logs."
+      },
+      "PAPERLESS_DBENGINE": {
+        "secret": false,
+        "default": "postgresql",
+        "description": "Database backend; set to postgresql to use the element's PostgreSQL."
+      },
+      "PAPERLESS_TIME_ZONE": {
+        "secret": false,
+        "default": "UTC",
+        "description": "Time zone for dates and scheduled tasks."
+      },
+      "PAPERLESS_ADMIN_MAIL": {
+        "secret": false,
+        "default": "admin@example.com",
+        "description": "Email address of the initial superuser."
+      },
+      "PAPERLESS_ADMIN_USER": {
+        "secret": false,
+        "default": "admin",
+        "description": "User name of the superuser created on first boot if none exists."
+      },
+      "PAPERLESS_MEDIA_ROOT": {
+        "secret": false,
+        "default": "/var/lib/paperless-ngx/media",
+        "description": "Directory holding document originals, thumbnails and archive files."
+      },
+      "PAPERLESS_SECRET_KEY": {
+        "secret": true,
+        "default": null,
+        "description": "Django cryptographic signing key; the app refuses to start without it."
+      },
+      "PAPERLESS_OCR_LANGUAGE": {
+        "secret": false,
+        "default": "eng",
+        "description": "Tesseract language(s) for OCR, e.g. eng+deu."
+      },
+      "PAPERLESS_ADMIN_PASSWORD": {
+        "secret": true,
+        "default": null,
+        "description": "Password for the initial superuser; creation is skipped if unset."
+      },
+      "PAPERLESS_CONSUMPTION_DIR": {
+        "secret": false,
+        "default": "/var/lib/paperless-ngx/consume",
+        "description": "Inbox directory the consumer watches for new documents."
+      }
+    },
+    "dependencies": [
+      {
+        "env": {
+          "PAPERLESS_DBHOST": "host",
+          "PAPERLESS_DBNAME": "database",
+          "PAPERLESS_DBPASS": "password",
+          "PAPERLESS_DBPORT": "port",
+          "PAPERLESS_DBUSER": "user"
+        },
+        "need": "PostgreSQL database",
+        "note": "Django ORM via psycopg 3 (psycopg[c,pool]); backend selected by PAPERLESS_DBENGINE=postgresql, connection from the separate PAPERLESS_DB* settings (custom.py).",
+        "class": "database",
+        "disable": [],
+        "element": "dbaas",
+        "fallback": "",
+        "provides": "postgres",
+        "required": true,
+        "satisfied_by": "catalog"
+      },
+      {
+        "env": {
+          "PAPERLESS_REDIS": "url"
+        },
+        "need": "Redis broker",
+        "note": "Celery broker and result backend, Django RedisCache and the Channels pub/sub layer, all sharing db 0 (parse_redis_url); the app never flushes it and runs on a single instance. noeviction keeps queued jobs safe.",
+        "class": "broker",
+        "disable": [],
+        "element": "",
+        "fallback": "redis",
+        "provides": "redis",
+        "required": true,
+        "satisfied_by": "fallback"
+      },
+      {
+        "env": {},
+        "need": "Apache Tika + Gotenberg (office/HTML conversion)",
+        "note": "Optional parsers for office documents and HTML-to-PDF; off by default (PAPERLESS_TIKA_ENABLED defaults to NO).",
+        "class": "other",
+        "disable": [
+          {
+            "name": "PAPERLESS_TIKA_ENABLED",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "AI/LLM features (semantic index)",
+        "note": "Optional LLM summarisation and semantic search; PAPERLESS_AI_ENABLED defaults to NO.",
+        "class": "ai",
+        "disable": [
+          {
+            "name": "PAPERLESS_AI_ENABLED",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Outbound SMTP email",
+        "note": "EMAIL_ENABLED is false while PAPERLESS_EMAIL_HOST is unset (falls back to a file-based backend).",
+        "class": "email",
+        "disable": [
+          {
+            "name": "PAPERLESS_EMAIL_HOST",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Remote OCR engine",
+        "note": "Optional remote OCR; local Tesseract/OCRmyPDF is used when unset.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "PAPERLESS_REMOTE_OCR_ENGINE",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Social login / SSO providers",
+        "note": "django-allauth social providers; inactive without a provider JSON. Normal Django login stays on.",
+        "class": "auth",
+        "disable": [
+          {
+            "name": "PAPERLESS_SOCIALACCOUNT_PROVIDERS",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Flower Celery monitoring UI",
+        "note": "Optional Celery dashboard; the svc-flower service only starts when the flag is set.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "PAPERLESS_ENABLE_FLOWER",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Database read cache (Cachalot)",
+        "note": "Optional query cache in Redis; CACHALOT defaults to no.",
+        "class": "cache",
+        "disable": [
+          {
+            "name": "PAPERLESS_DB_READ_CACHE_ENABLED",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Update check (version.paperless-ngx.com)",
+        "note": "Checks GitHub for new releases; the 'default' value enables it outside containers, so set false explicitly.",
+        "class": "telemetry",
+        "disable": [
+          {
+            "name": "PAPERLESS_ENABLE_UPDATE_CHECK",
+            "when": "run",
+            "value": "false"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      }
+    ],
+    "services": [
+      {
+        "name": "webserver",
+        "root": false,
+        "ports": [
+          8000
+        ],
+        "command": "granian --interface asginl --ws --loop uvloop --host 0.0.0.0 --port 8000 paperless.asgi:application",
+        "ui_port": 8000,
+        "workdir": "src",
+        "root_reason": ""
+      },
+      {
+        "name": "worker",
+        "root": false,
+        "ports": [],
+        "command": "celery --skip-checks --app paperless worker --loglevel INFO --without-mingle --without-gossip",
+        "ui_port": null,
+        "workdir": "src",
+        "root_reason": ""
+      },
+      {
+        "name": "scheduler",
+        "root": false,
+        "ports": [],
+        "command": "celery --skip-checks --app paperless beat --loglevel INFO",
+        "ui_port": null,
+        "workdir": "src",
+        "root_reason": ""
+      },
+      {
+        "name": "consumer",
+        "root": false,
+        "ports": [],
+        "command": "python3 manage.py document_consumer --skip-checks",
+        "ui_port": null,
+        "workdir": "src",
+        "root_reason": ""
+      }
+    ],
+    "setup": {
+      "guides": [
+        "python",
+        "node",
+        "django",
+        "celery"
+      ],
+      "runtime": "python3.14",
+      "state_dirs": [
+        {
+          "path": "/var/lib/paperless-ngx/data",
+          "what": "Tantivy search index, classifier model, celerybeat schedule, logs",
+          "owner": ""
+        },
+        {
+          "path": "/var/lib/paperless-ngx/media",
+          "what": "Document originals, thumbnails and archive files",
+          "owner": ""
+        },
+        {
+          "path": "/var/lib/paperless-ngx/consume",
+          "what": "Consumption inbox watched by the consumer",
+          "owner": ""
+        }
+      ],
+      "static_root": "",
+      "build_runtimes": [
+        "node24"
+      ],
+      "data_disk_size": 10,
+      "system_packages": [
+        "tesseract-ocr",
+        "tesseract-ocr-eng",
+        "tesseract-ocr-deu",
+        "tesseract-ocr-fra",
+        "tesseract-ocr-ita",
+        "tesseract-ocr-spa",
+        "unpaper",
+        "pngquant",
+        "jbig2dec",
+        "ghostscript",
+        "qpdf",
+        "poppler-utils",
+        "fonts-liberation",
+        "file",
+        "gnupg",
+        "gettext",
+        "icc-profiles-free",
+        "media-types",
+        "tzdata",
+        "libpq5"
+      ],
+      "install_commands": [
+        "(cd src-ui && corepack enable && pnpm install --frozen-lockfile && ./node_modules/.bin/ng build --configuration production)",
+        "uv export --no-dev --extra webserver --extra postgres --format requirements-txt --output-file /tmp/requirements.txt && pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r /tmp/requirements.txt",
+        "cd src && PAPERLESS_SECRET_KEY=build-time-dummy python3 manage.py collectstatic --clear --no-input --link",
+        "cd src && PAPERLESS_SECRET_KEY=build-time-dummy python3 manage.py compilemessages"
+      ],
+      "migrate_commands": [
+        "cd src && python3 manage.py migrate --skip-checks --no-input",
+        "cd src && python3 manage.py document_index reindex --if-needed --no-progress-bar",
+        "cd src && python3 manage.py document_llmindex migrate",
+        "cd src && python3 manage.py manage_superuser"
+      ]
+    }
+  },
+  "fingerprint": {
+    "files": {
+      ".devcontainer/Dockerfile": "8f12702026e5dde05b6431ad3c569b5cac2a8646df545c3edfd90f29f37290ae",
+      ".devcontainer/docker-compose.devcontainer.sqlite-tika.yml": "55b4bd8a411214f1cb462abf379e5a4fb1d6fb5fb498da2593d6e347700e3b52",
+      ".env": "161eb2b8a342e5abe1d136f915b90eb04550c2a306db9ca092ed0b01b81fc39f",
+      ".github/workflows/ci-backend.yml": "9c0592e5e4c047b46bac45d028264990d8f08e7dcd4c40e28b0e99268d3ce6ac",
+      ".github/workflows/ci-docker.yml": "50e5956c27559d3a13f9a53c5374952b829ea8c1bb07ea96604d2a4b03a59011",
+      ".github/workflows/ci-docs.yml": "d9165a21f10a65f8bae615891c847eecfc5e043011c21c858a1810b1e28c5bf9",
+      ".github/workflows/ci-frontend.yml": "ecf6ad8dfd5734df3e515dd1e23054bf401f8cc34666212842253c4a61d8f2b6",
+      ".github/workflows/ci-lint.yml": "50fcfa314cdd22bb13979e9ae8d2095b972201989ea35caa27d5af9c8e65b305",
+      ".github/workflows/ci-release.yml": "b243071b067e6702db0d37314466c9cc2bdb3e19baf79a6fe2f618de8399133b",
+      ".github/workflows/ci-static-analysis.yml": "0c1532e4aaf01a224045f959fd8cb4231d8fc01e1c8be5773236e2078fb3a1c5",
+      ".github/workflows/cleanup-tags.yml": "1cf1eaf8ad406f1593cd65eec119b7166364fb8b684903bcc7ae8cae20238df8",
+      ".github/workflows/codeql-analysis.yml": "0a90858b6778f0f03ba3bcb76c49b41517f63e7ce98b624faa265fa166809680",
+      ".github/workflows/crowdin.yml": "8c13b31a0db2fa79ed03ca586c3ef110c01e4149058eaf7be70f605f03baf141",
+      ".github/workflows/issue-bot.yml": "3aa89276b2b39c3a75f5ff12d3ec9d00f5b9e757a30b25436c3a2d44c717a6fd",
+      ".github/workflows/pr-bot.yml": "3e8c8fc0957d8f65a7c20d0f38a91799784e41c74b82cfe4d314ea8bd3a242ff",
+      ".github/workflows/project-actions.yml": "eebfbeeb2ef24859d3a7cefc29eb092403d4ced177180479f9916daf723939d7",
+      ".github/workflows/repo-maintenance.yml": "b3af479d78c1e0c6075d4cc04cbc285b60d089c3d9173df6fb7af3c99b58b1f5",
+      ".github/workflows/translate-strings.yml": "a9c5faf1f42817945fa88c8d709329e30d370cd911344b0bbfb22b67a116d6b1",
+      "Dockerfile": "e2e80f185373ef870034da7f018f679a78817f66a47ae461c2c24c2e34d14a79",
+      "docker/compose/.env": "161eb2b8a342e5abe1d136f915b90eb04550c2a306db9ca092ed0b01b81fc39f",
+      "docker/compose/docker-compose.ci-test.yml": "8fd2776e61d72a9f10466553cc84686053c649b8f3fa991d8bca9649c4b2ddb7",
+      "docker/compose/docker-compose.env": "a289e9b030a24c0c86c66008ba6bc05b6d4165aae668db9b43537d35246c9256",
+      "docker/compose/docker-compose.mariadb-tika.yml": "d940b58cfd091a17f36d9cff2fd66d8d79e05bb39f7ebbcb38f0d7af62f7da73",
+      "docker/compose/docker-compose.mariadb.yml": "505e6bcc00e9fd529083b8e9c11383dfec98e854b5f460a4cca44f18562b7698",
+      "docker/compose/docker-compose.portainer.yml": "7e4311354b34b660c980c9fd9f26535054d0ac05871aee75b2cc2db4227b99db",
+      "docker/compose/docker-compose.postgres-tika.yml": "5230d1e09125f4bdf4b3c3e373aca70a9a86a2d520b3af3efd915101b51a154c",
+      "docker/compose/docker-compose.postgres.yml": "85206b8ae6cd74db70998de6479b4c1f7b50c077772a1af2c026c9ecb35b689c",
+      "docker/compose/docker-compose.sqlite-tika.yml": "0f256eb9f80de3126ac5f87f29bcaf8df7fefa4faf7965b5e68a0f5cb94eefb7",
+      "docker/compose/docker-compose.sqlite.yml": "c9082636c9bdca1c4095e9d2add3aed04951f4d11279cf24d4de41e7cba067a2",
+      "pyproject.toml": "eb1986a440f85ad229f48da3e22b0cd64ac0711d7a2ba90e1c119b3b89ebce42",
+      "src-ui/package.json": "326f3f4b35b284a6abd7a9abff4b64f9a842a7e9e0bd400d2d05b0f5a267c295",
+      "src-ui/pnpm-lock.yaml": "db8e4acf6f3cadbebd3f1fed421922b6dbec96f4520cc23dda1dab57e80db7ae",
+      "src/paperless_mail/templates/package-lock.json": "8cb760f004acf4672fbaf1355f8d22372ca8da5099a82b400d2b21e3d2a66296",
+      "src/paperless_mail/templates/package.json": "7d58813a4e59e02e561fc92821c729ce8c24887f17cefd689efd30ba0a3d2b6f",
+      "uv.lock": "865c94ecd9cdadf36be6ea824a344198299e41e00a34ab29c6878c73a37b3fb5"
+    },
+    "settings": [
+      "CI",
+      "DJANGO_SETTINGS_MODULE",
+      "HOME",
+      "KUBERNETES_SERVICE_HOST",
+      "NODE_ENV",
+      "OMP_THREAD_LIMIT",
+      "PAPERLESS_ACCOUNT_DEFAULT_HTTP_PROTOCOL",
+      "PAPERLESS_ACCOUNT_EMAIL_VERIFICATION",
+      "PAPERLESS_ADMIN_MAIL",
+      "PAPERLESS_ADMIN_PASSWORD",
+      "PAPERLESS_ADMIN_USER",
+      "PAPERLESS_AI_LLM_API_KEY",
+      "PAPERLESS_AI_LLM_EMBEDDING_API_KEY",
+      "PAPERLESS_AI_LLM_EMBEDDING_ENDPOINT",
+      "PAPERLESS_AI_LLM_EMBEDDING_MODEL",
+      "PAPERLESS_AI_LLM_ENDPOINT",
+      "PAPERLESS_AI_LLM_MODEL",
+      "PAPERLESS_AI_LLM_OUTPUT_LANGUAGE",
+      "PAPERLESS_ALLAUTH_TRUSTED_CLIENT_IP_HEADER",
+      "PAPERLESS_APP_LOGO",
+      "PAPERLESS_APP_TITLE",
+      "PAPERLESS_AUTO_LOGIN_USERNAME",
+      "PAPERLESS_CACHE_BACKEND",
+      "PAPERLESS_CHANNELS_BACKEND",
+      "PAPERLESS_CONFIGURATION_PATH",
+      "PAPERLESS_CONSUMER_ASN_BARCODE_PREFIX",
+      "PAPERLESS_CONSUMER_BARCODE_STRING",
+      "PAPERLESS_CONSUMER_COLLATE_DOUBLE_SIDED_SUBDIR_NAME",
+      "PAPERLESS_COOKIE_PREFIX",
+      "PAPERLESS_DATE_ORDER",
+      "PAPERLESS_DATE_PARSER_LANGUAGES",
+      "PAPERLESS_DBENGINE",
+      "PAPERLESS_DBHOST",
+      "PAPERLESS_DBNAME",
+      "PAPERLESS_DBPASS",
+      "PAPERLESS_DBSSLCERT",
+      "PAPERLESS_DBSSLKEY",
+      "PAPERLESS_DBSSLMODE",
+      "PAPERLESS_DBSSLROOTCERT",
+      "PAPERLESS_DBUSER",
+      "PAPERLESS_DB_OPTIONS",
+      "PAPERLESS_EMAIL_FROM",
+      "PAPERLESS_EMAIL_GNUPG_HOME",
+      "PAPERLESS_EMAIL_HOST",
+      "PAPERLESS_EMAIL_HOST_PASSWORD",
+      "PAPERLESS_EMAIL_HOST_USER",
+      "PAPERLESS_EMPTY_TRASH_DIR",
+      "PAPERLESS_ENABLE_UPDATE_CHECK",
+      "PAPERLESS_FILENAME_DATE_ORDER",
+      "PAPERLESS_FILENAME_FORMAT",
+      "PAPERLESS_FORCE_SCRIPT_NAME",
+      "PAPERLESS_GMAIL_OAUTH_CLIENT_ID",
+      "PAPERLESS_GMAIL_OAUTH_CLIENT_SECRET",
+      "PAPERLESS_HTTP_REMOTE_USER_HEADER_NAME",
+      "PAPERLESS_IGNORE_DATES",
+      "PAPERLESS_LOGOUT_REDIRECT_URL",
+      "PAPERLESS_MEDIA_ROOT",
+      "PAPERLESS_OAUTH_CALLBACK_BASE_URL",
+      "PAPERLESS_OCR_CLEAN",
+      "PAPERLESS_OCR_COLOR_CONVERSION_STRATEGY",
+      "PAPERLESS_OCR_LANGUAGE",
+      "PAPERLESS_OCR_MODE",
+      "PAPERLESS_OCR_OUTPUT_TYPE",
+      "PAPERLESS_OCR_SKIP_ARCHIVE_FILE",
+      "PAPERLESS_OCR_USER_ARGS",
+      "PAPERLESS_OUTLOOK_OAUTH_CLIENT_ID",
+      "PAPERLESS_OUTLOOK_OAUTH_CLIENT_SECRET",
+      "PAPERLESS_POST_CONSUME_SCRIPT",
+      "PAPERLESS_PRE_CONSUME_SCRIPT",
+      "PAPERLESS_READ_CACHE_REDIS_URL",
+      "PAPERLESS_REDIS",
+      "PAPERLESS_REDIS_PREFIX",
+      "PAPERLESS_REMOTE_OCR_API_KEY",
+      "PAPERLESS_REMOTE_OCR_ENDPOINT",
+      "PAPERLESS_REMOTE_OCR_ENGINE",
+      "PAPERLESS_SEARCH_LANGUAGE",
+      "PAPERLESS_SECRET_KEY",
+      "PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS_CLAIM",
+      "PAPERLESS_SOCIAL_ACCOUNT_SYNC_STAFF_GROUP",
+      "PAPERLESS_SOCIAL_ACCOUNT_SYNC_SUPERUSER_GROUP",
+      "PAPERLESS_STATIC_URL",
+      "PAPERLESS_THUMBNAIL_FONT_NAME",
+      "PAPERLESS_TIKA_ENDPOINT",
+      "PAPERLESS_TIKA_GOTENBERG_ENDPOINT",
+      "PAPERLESS_TIME_ZONE",
+      "PAPERLESS_TOKEN_THROTTLE_RATE",
+      "PAPERLESS_TRASH_DIR",
+      "PAPERLESS_URL",
+      "PNGX_CONTAINERIZED"
+    ],
+    "settings_classes": []
+  },
+  "source": {
+    "url": "https://github.com/paperless-ngx/paperless-ngx/archive/refs/tags/v3.5.1.tar.gz",
+    "ref": ""
+  }
+}
