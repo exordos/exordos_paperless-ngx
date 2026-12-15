@@ -3,7 +3,7 @@
   "element_name": "paperless-ngx",
   "element_version": "3.5.1",
   "plan": {
-    "element_description": "Self-hosted document management system that OCRs and indexes scanned documents for full-text search, tags and per-object permiss",
+    "element_description": "Self-hosted document management system that OCRs and indexes scanned documents for full-text search, tags, correspondents and per-object permissions.",
     "source_path": ".",
     "variables": {
       "domain": {
